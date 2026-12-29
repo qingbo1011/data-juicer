@@ -1,0 +1,57 @@
+{
+  "revision": "cd81f326aece8b0a3f6359e20df370690d3a98bf",
+  "seed": 20261229,
+  "max_chars": 600000,
+  "sources": {
+    "bfcl": {
+      "questions": 50,
+      "trajs": 250,
+      "dropped_too_long": 0,
+      "questions_left": 50
+    },
+    "gaia_dev": {
+      "questions": 50,
+      "trajs": 250,
+      "dropped_too_long": 1,
+      "questions_left": 50
+    },
+    "hotpotqa": {
+      "questions": 50,
+      "trajs": 250,
+      "dropped_too_long": 0,
+      "questions_left": 50
+    },
+    "tau2": {
+      "questions": 39,
+      "trajs": 250,
+      "dropped_too_long": 0,
+      "questions_left": 39
+    }
+  },
+  "splits": {
+    "pilot": {
+      "questions": 20,
+      "trajs": 20,
+      "steps": 137,
+      "input_chars": 3430469,
+      "inputs_sha256": "49957a757d0ed519fd2e8566eb935383e2fb0907336c197903f76c7d939b284c",
+      "answers_sha256": "1837047dd174a28b0827289cc3e4305ef9037f08cccb35795c2eceef46b35046"
+    },
+    "formal": {
+      "questions": 100,
+      "trajs": 200,
+      "steps": 1622,
+      "input_chars": 56398305,
+      "inputs_sha256": "02ca1730575e6bb54aa4fc909752bfe05a1d5863b9f14b4df9a24266f08b27f3",
+      "answers_sha256": "c9758a6b288d61417754ae13f81eb571777022e2e48a118d9df871fba597b65b"
+    },
+    "extra": {
+      "questions": 36,
+      "trajs": 72,
+      "steps": 608,
+      "input_chars": 21880674,
+      "inputs_sha256": "1fc6e752c5121eeea9562ec9a6a61d6d8199125a0f90b568f48bf93af67ed55b",
+      "answers_sha256": "015a3d7a16db6fc4c414087131602b484f94cefd5f6daae938f183c3cb89222c"
+    }
+  }
+}

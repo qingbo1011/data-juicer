@@ -1,0 +1,28 @@
+{
+  "a": {
+    "type": "deepseek",
+    "model": "deepseek-flash",
+    "effort": "high",
+    "max_tokens": 16000,
+    "key": "JUDGE_A_DEEPSEEK_KEY",
+    "workers": 4,
+    "price": {"input": 0.3, "cache_read": 0.006, "output": 1.2, "off_peak": 0.5}
+  },
+  "b": {
+    "type": "chatgpt",
+    "model": "gpt-6-luna",
+    "effort": "medium",
+    "key": null,
+    "workers": 2,
+    "price": {"input": 0.1, "cache_read": 0.01, "output": 0.5}
+  },
+  "c": {
+    "type": "claude",
+    "model": "claude-sonnet-5-6",
+    "effort": "medium",
+    "max_tokens": 16000,
+    "key": "JUDGE_C_CLAUDE_KEY",
+    "workers": 4,
+    "price": {"input": 2.0, "cache_read": 0.1, "cache_write": 2.5, "output": 10.0}
+  }
+}
