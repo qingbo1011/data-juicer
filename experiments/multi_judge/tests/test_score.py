@@ -173,9 +173,7 @@ def test_judge_b_alone_is_reported_before_c_runs():
     trajs = [traj([1, -1], [F, T], [F, F], question=str(i)) for i in range(3)]
     for t in trajs:
         t["results"] = [{}] * 2
-    calls = {
-        j: {i: [{"input_tokens": 1, "output_tokens": 1, "usd": 0}] for t in trajs for i in t["ids"]} for j in "ab"
-    }
+    calls = {j: {i: [{"input_tokens": 1, "output_tokens": 1, "usd": 0}] for t in trajs for i in t["ids"]} for j in "ab"}
     text, data = score.report("formal", trajs, calls, list("ab"), {j: {"input": 1, "output": 1} for j in "ab"})
     # A 找准了错步，B 漏掉了
     assert {g: m["首错找准率"] for g, m in data["做法"].items()} == {"甲": 1, "戊": 0, "丙": 1}
