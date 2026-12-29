@@ -20,7 +20,7 @@ ERROR_SCORE = 0.8  # 4 分和 5 分算“有错”
 ALPHA = 0.025  # 最多看两次结果（正式一次、补题后一次），所以每次的界限从 0.05 减半
 ROUNDS = 10_000
 MAX_FAIL_RATE = 0.02
-NAMES = {"甲": "只用 A", "乙": "只用 C", "丙": "A、B 分歧只标记", "丁": "A、B 分歧交给 C"}
+NAMES = {"甲": "单裁判 A", "乙": "单裁判 C", "丙": "双裁判 + 人工", "丁": "双裁判 + 主裁判 C"}
 
 
 def vote(score):
@@ -36,10 +36,19 @@ def combine(a, b, c, arbitrate):
     return c if arbitrate else None
 
 
-def group_votes(votes):
-    """votes: {裁判: 有错/没错/None}。返回四种做法各自的结论。"""
+def group_votes(votes, truth=None):
+    """votes: {裁判: 有错/没错/None}。返回四种做法各自的结论。
+
+    丙组里 A、B 没有共同结论的步骤交给人看。truth 是专家答案，直接当成人工的结果。
+    """
     a, b, c = (votes.get(j) for j in "abc")
-    return {"甲": a, "乙": c, "丙": combine(a, b, c, False), "丁": combine(a, b, c, True)}
+    agreed = combine(a, b, c, False)
+    return {"甲": a, "乙": c, "丙": truth if agreed is None else agreed, "丁": combine(a, b, c, True)}
+
+
+def unsettled(name, votes):
+    """这种做法在这一步得不出结论，要留给人看。"""
+    return group_votes(votes)[name] is None
 
 
 def first_error(labels):
@@ -181,7 +190,7 @@ def load(splits, root):
                     "ids": ids,
                     "labels": [label for _, label in answer["steps"]],
                     "votes": votes,
-                    "groups": [group_votes(v) for v in votes],
+                    "groups": [group_votes(v, label == -1) for v, (_, label) in zip(votes, answer["steps"])],
                     "results": [{j: found[i] for j, found in results.items()} for i in ids],
                 }
             )
@@ -217,6 +226,7 @@ def costs(trajs, calls, judges, prices):
             "每步调用": n / len(every),
             "每步 token": tokens / len(every),
             "每千步美元": usd / len(every) * 1000,
+            "每千步人工看": sum(unsettled(name, v) for t in trajs for v in t["votes"]) / len(every) * 1000,
         }
     return out
 
@@ -316,13 +326,14 @@ def report(split, trajs, calls, judges, prices, extra_done=False):
         lines += ["- 还要人工看一遍抽查清单，并确认正式预算。"]
     else:
         lines += [f"- {x}" for x in decide(metrics, tests, agree, extra_done)]
-    lines += ["", "## 四种做法", ""]
-    rows = []
-    for k in metrics["甲"]:
-        # 丙组有意把分歧留给人看，只报有结论的比例和这部分的准确率
-        rows.append([k] + ["—" if g == "丙" and not k.startswith("有结论") else pct(metrics[g][k]) for g in names])
+    lines += ["", "## 三种方案比较", "", "单裁判有两种：便宜的 A 和更强的 C。", ""]
+    rows = [[k] + [pct(metrics[g][k]) for g in names] for k in metrics["甲"]]
     lines.append(table(["指标"] + [f"{g}：{NAMES[g]}" for g in names], rows))
-    lines += ["", "丙组有意把分歧的步骤留给人看，所以不和其他组比找错的准确程度。", ""]
+    lines += [
+        "",
+        "丙组的“人工”直接用专家答案，等于假设人从不看错，所以是这个方案**最好能到多少**，不参加下面的检验。",
+        "",
+    ]
     if tests:
         lines += ["## 丁组的差距是不是真的", ""]
         rows = [
@@ -364,9 +375,10 @@ def report(split, trajs, calls, judges, prices, extra_done=False):
     lines += ["", "## 每种做法单独用时的成本", "", "都按没有缓存、没有折扣的价格算，方便公平比较。", ""]
     rows = [
         [f"{g}：{NAMES[g]}", f"{m['每步调用']:.2f}", f"{m['每步 token']:,.0f}", f"{m['每千步美元']:.2f}"]
+        + [f"{m['每千步人工看']:.0f}"]
         for g, m in money.items()
     ]
-    lines += [table(["做法", "每步调用次数", "每步 token", "每千步美元"], rows), ""]
+    lines += [table(["做法", "每步调用次数", "每步 token", "每千步美元", "每千步要人工看几步"], rows), ""]
     spent = {j: sum(c["usd"] for rows in calls[j].values() for c in rows) for j in judges}
     lines += [
         "实验实际花费（按价目表）：" + "，".join(f"{j.upper()} {usd:.2f} 美元" for j, usd in spent.items()) + "。",

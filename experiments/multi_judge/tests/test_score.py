@@ -26,7 +26,7 @@ def traj(labels, a, b, c=None, question="q", source="x"):
         "question": question,
         "labels": labels,
         "votes": votes,
-        "groups": [group_votes(v) for v in votes],
+        "groups": [group_votes(v, label == -1) for v, label in zip(votes, labels)],
         "ids": [f"{question}-{i}" for i in range(len(labels))],
     }
 
@@ -149,17 +149,30 @@ def test_unfinished_run_is_rejected(tmp_path, monkeypatch):
         score.load(["pilot"], tmp_path / "runs")
 
 
-def test_report_does_not_blame_marked_steps():
-    """丙组把分歧留给人看，报告里不能把这些步骤算成冤枉。"""
+def test_report_covers_three_recipes():
+    # 每条轨迹 3 步，A 和 B 只在第二步有分歧；第二步是对的，A 冤枉了它，C 没有
     trajs = [traj([1, 1, -1], [F, T, T], [F, F, T], [F, F, T], question=str(i)) for i in range(3)]
     for t in trajs:
         t["results"] = [{}] * 3
     calls = {
         j: {i: [{"input_tokens": 1, "output_tokens": 1, "usd": 0}] for t in trajs for i in t["ids"]} for j in "abc"
     }
-    prices = {j: {"input": 1, "output": 1} for j in "abc"}
-    text, data = score.report("formal", trajs, calls, list("abc"), prices)
+    text, data = score.report("formal", trajs, calls, list("abc"), {j: {"input": 1, "output": 1} for j in "abc"})
     row = next(line for line in text.splitlines() if line.startswith("| 冤枉率 |"))
-    assert [c.strip() for c in row.split("|")[2:6]] == ["50.0%", "0.0%", "—", "0.0%"]
-    # 丁组单独用时，只在分歧的那一步多调用一次 C
-    assert data["成本"]["丁"]["每步调用"] == pytest.approx(2 + 1 / 3)
+    assert [c.strip() for c in row.split("|")[2:6]] == ["50.0%", "0.0%", "0.0%", "0.0%"]
+    cost = data["成本"]
+    # 丁组单独用时，只在分歧的那一步多调用一次 C；丙组把那一步留给人看
+    assert cost["丁"]["每步调用"] == pytest.approx(2 + 1 / 3) and cost["丙"]["每步调用"] == 2
+    assert [round(cost[g]["每千步人工看"]) for g in "甲乙丙丁"] == [0, 0, 333, 0]
+
+
+def test_human_fills_only_unsettled_steps():
+    # A、B 一致时不看人工答案，哪怕它们一起错了
+    assert group_votes({"a": F, "b": F}, truth=T)["丙"] is F
+    # 有分歧，或者有裁判失败，才交给人
+    assert group_votes({"a": T, "b": F}, truth=T)["丙"] is T
+    assert group_votes({"a": N, "b": T}, truth=F)["丙"] is F
+    # 人工答案不能影响其他组
+    for truth in (T, F):
+        others = group_votes({"a": T, "b": F, "c": F}, truth)
+        assert (others["甲"], others["乙"], others["丁"]) == (T, F, F)
