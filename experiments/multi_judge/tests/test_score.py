@@ -119,10 +119,10 @@ def test_compare_keeps_questions_together():
 
 
 def test_decide():
-    def lines(d, a, c, p, harm=0.1, extra=False, agree=True):
-        rates = {"甲": (a, 0.1), "乙": (c, 0.1), "丁": (d, harm)}
+    def lines(d, a, c, p, harm=0.1, extra=False, agree=True, b=0.3):
+        rates = {"甲": (a, 0.1), "戊": (b, 0.1), "乙": (c, 0.1), "丁": (d, harm)}
         metrics = {k: {"首错找准率": x, "冤枉率": y} for k, (x, y) in rates.items()}
-        tests = {f"丁比{k}": {"差距": d - x, "p": p} for k, x in (("甲", a), ("乙", c))}
+        tests = {f"丁比{k}": {"差距": d - x, "p": p} for k, x in (("甲", a), ("戊", b), ("乙", c))}
         return decide(metrics, tests, {"成立": agree}, extra)[1]
 
     assert "：成立" in lines(0.6, 0.5, 0.5, 0.001)
@@ -130,6 +130,8 @@ def test_decide():
     assert "可以补一次题" in lines(0.6, 0.5, 0.5, 0.04)  # 0.04 不够，界限是 0.025
     assert "到此为止" in lines(0.6, 0.5, 0.5, 0.04, extra=True)
     assert "不成立" in lines(0.5, 0.6, 0.4, 0.001)
+    # 赢了 A 和 C，但 B 单独判更准，也不能算成立
+    assert "不成立" in lines(0.6, 0.5, 0.5, 0.001, b=0.7)
     assert "C 还没跑" in decide({}, {}, {"成立": True}, False)[1]
     assert "不成立" in decide({}, {}, {"成立": False}, False)[0]
 
@@ -159,11 +161,25 @@ def test_report_covers_three_recipes():
     }
     text, data = score.report("formal", trajs, calls, list("abc"), {j: {"input": 1, "output": 1} for j in "abc"})
     row = next(line for line in text.splitlines() if line.startswith("| 冤枉率 |"))
-    assert [c.strip() for c in row.split("|")[2:6]] == ["50.0%", "0.0%", "0.0%", "0.0%"]
+    assert [c.strip() for c in row.split("|")[2:7]] == ["50.0%", "0.0%", "0.0%", "0.0%", "0.0%"]
+    assert set(data["检验"]) == {"丁比甲", "丁比戊", "丁比乙"}
     cost = data["成本"]
     # 丁组单独用时，只在分歧的那一步多调用一次 C；丙组把那一步留给人看
     assert cost["丁"]["每步调用"] == pytest.approx(2 + 1 / 3) and cost["丙"]["每步调用"] == 2
-    assert [round(cost[g]["每千步人工看"]) for g in "甲乙丙丁"] == [0, 0, 333, 0]
+    assert [round(cost[g]["每千步人工看"]) for g in "甲戊乙丙丁"] == [0, 0, 0, 333, 0]
+
+
+def test_judge_b_alone_is_reported_before_c_runs():
+    trajs = [traj([1, -1], [F, T], [F, F], question=str(i)) for i in range(3)]
+    for t in trajs:
+        t["results"] = [{}] * 2
+    calls = {
+        j: {i: [{"input_tokens": 1, "output_tokens": 1, "usd": 0}] for t in trajs for i in t["ids"]} for j in "ab"
+    }
+    text, data = score.report("formal", trajs, calls, list("ab"), {j: {"input": 1, "output": 1} for j in "ab"})
+    # A 找准了错步，B 漏掉了
+    assert {g: m["首错找准率"] for g, m in data["做法"].items()} == {"甲": 1, "戊": 0, "丙": 1}
+    assert data["成本"]["戊"]["每步调用"] == 1 and "C 还没跑" in text
 
 
 def test_human_fills_only_unsettled_steps():
@@ -175,4 +191,4 @@ def test_human_fills_only_unsettled_steps():
     # 人工答案不能影响其他组
     for truth in (T, F):
         others = group_votes({"a": T, "b": F, "c": F}, truth)
-        assert (others["甲"], others["乙"], others["丁"]) == (T, F, F)
+        assert [others[g] for g in "甲戊乙丁"] == [T, F, F, F]

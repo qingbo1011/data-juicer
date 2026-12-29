@@ -20,7 +20,8 @@ ERROR_SCORE = 0.8  # 4 分和 5 分算“有错”
 ALPHA = 0.025  # 最多看两次结果（正式一次、补题后一次），所以每次的界限从 0.05 减半
 ROUNDS = 10_000
 MAX_FAIL_RATE = 0.02
-NAMES = {"甲": "单裁判 A", "乙": "单裁判 C", "丙": "双裁判 + 人工", "丁": "双裁判 + 主裁判 C"}
+NAMES = {"甲": "单裁判 A", "戊": "单裁判 B", "乙": "单裁判 C", "丙": "双裁判 + 人工", "丁": "双裁判 + 主裁判 C"}
+SINGLE = "甲戊乙"  # 丁组要同时赢过这三个
 
 
 def vote(score):
@@ -37,13 +38,13 @@ def combine(a, b, c, arbitrate):
 
 
 def group_votes(votes, truth=None):
-    """votes: {裁判: 有错/没错/None}。返回四种做法各自的结论。
+    """votes: {裁判: 有错/没错/None}。返回每种做法各自的结论。
 
     丙组里 A、B 没有共同结论的步骤交给人看。truth 是专家答案，直接当成人工的结果。
     """
     a, b, c = (votes.get(j) for j in "abc")
     agreed = combine(a, b, c, False)
-    return {"甲": a, "乙": c, "丙": truth if agreed is None else agreed, "丁": combine(a, b, c, True)}
+    return {"甲": a, "戊": b, "乙": c, "丙": truth if agreed is None else agreed, "丁": combine(a, b, c, True)}
 
 
 def unsettled(name, votes):
@@ -148,7 +149,7 @@ def decide(metrics, tests, agree, extra_done):
         lines.append("**分歧有提示作用：不成立。** A 和 B 没有都达到 2 倍。")
     if not tests:
         return lines + ["C 还没跑，先不判断主裁判有没有用。"]
-    best = max("甲乙", key=lambda g: metrics[g]["首错找准率"])
+    best = max(SINGLE, key=lambda g: metrics[g]["首错找准率"])
     higher = all(t["差距"] > 0 for t in tests.values())
     clear = higher and all(t["p"] < ALPHA for t in tests.values())
     no_harm = metrics["丁"]["冤枉率"] <= metrics[best]["冤枉率"]
@@ -157,11 +158,11 @@ def decide(metrics, tests, agree, extra_done):
     elif clear:
         lines.append(f"**主裁判让结果更准：不成立。** 找错更准了，但冤枉率比{best}组高。")
     elif higher and not extra_done:
-        lines.append("**主裁判让结果更准：说不准。** 丁比甲、乙都高，但差距不够明显。可以补一次题（只能补一次）。")
+        lines.append("**主裁判让结果更准：说不准。** 丁比三个单裁判都高，但差距不够明显。可以补一次题（只能补一次）。")
     elif higher:
         lines.append("**主裁判让结果更准：说不准。** 已经补过一次题，到此为止，照实写“没有看出明显差别”。")
     else:
-        lines.append("**主裁判让结果更准：不成立。** 丁没有同时高于甲和乙。")
+        lines.append("**主裁判让结果更准：不成立。** 丁没有同时高于三个单裁判。")
     return lines
 
 
@@ -215,12 +216,12 @@ def costs(trajs, calls, judges, prices):
     split = [
         i for t in trajs for i, v in zip(t["ids"], t["votes"]) if None not in (v["a"], v["b"]) and v["a"] != v["b"]
     ]
-    plan = {"甲": [("a", every)], "丙": [("a", every), ("b", every)]}
+    plan = {"甲": [("a", every)], "戊": [("b", every)], "丙": [("a", every), ("b", every)]}
     if "c" in judges:
         plan["乙"] = [("c", every)]
         plan["丁"] = plan["丙"] + [("c", split)]
     out = {}
-    for name, parts in sorted(plan.items(), key=lambda x: "甲乙丙丁".index(x[0])):
+    for name, parts in sorted(plan.items(), key=lambda x: list(NAMES).index(x[0])):
         n, tokens, usd = (sum(x) for x in zip(*(usage(j, ids) for j, ids in parts)))
         out[name] = {
             "每步调用": n / len(every),
@@ -303,10 +304,10 @@ def review_list(items, inputs, judges):
 
 def report(split, trajs, calls, judges, prices, extra_done=False):
     pilot = split == "pilot"
-    names = ["甲", "丙"] if "c" not in judges else list("甲乙丙丁")
+    names = [g for g in NAMES if "c" in judges or g in "甲戊丙"]
     metrics = {g: group_metrics(trajs, g) for g in names}
     agree, stats = agreement(trajs), judge_rows(trajs, judges)
-    tests = {} if pilot or "c" not in judges else {f"丁比{g}": compare(trajs, "丁", g) for g in "甲乙"}
+    tests = {} if pilot or "c" not in judges else {f"丁比{g}": compare(trajs, "丁", g) for g in SINGLE}
     steps = sum(len(t["ids"]) for t in trajs)
     title = {"pilot": "试跑", "formal": "正式" + ("（含补题）" if extra_done else "")}[split]
     lines = [
@@ -326,7 +327,7 @@ def report(split, trajs, calls, judges, prices, extra_done=False):
         lines += ["- 还要人工看一遍抽查清单，并确认正式预算。"]
     else:
         lines += [f"- {x}" for x in decide(metrics, tests, agree, extra_done)]
-    lines += ["", "## 三种方案比较", "", "单裁判有两种：便宜的 A 和更强的 C。", ""]
+    lines += ["", "## 三种方案比较", "", "单裁判有三种：A、B 和更强的 C。", ""]
     rows = [[k] + [pct(metrics[g][k]) for g in names] for k in metrics["甲"]]
     lines.append(table(["指标"] + [f"{g}：{NAMES[g]}" for g in names], rows))
     lines += [
@@ -346,7 +347,7 @@ def report(split, trajs, calls, judges, prices, extra_done=False):
             for k, t in tests.items()
         ]
         lines += [table(["比较", "首错找准率差距", "95% 区间", "p"], rows), ""]
-        lines += [f"p 是假如两组其实没差别，出现这么大差距的概率。两个都低于 {ALPHA} 才算数。", ""]
+        lines += [f"p 是假如两组其实没差别，出现这么大差距的概率。三个都低于 {ALPHA} 才算数。", ""]
     lines += ["## A、B 一致时是否更可信", ""]
     lines += [table(["指标", "数值"], [[k, pct(v)] for k, v in agree.items() if k != "成立"]), ""]
     lines += ["## 每个裁判", ""]
